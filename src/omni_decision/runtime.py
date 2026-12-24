@@ -17,7 +17,6 @@ from .calibration import CalibrationArtifact, decode_decision
 DEFAULT_MODEL_ID = "kunal0011/omni-decision-v1"
 DEFAULT_PROVIDERS: tuple[str, ...] = (
     "CUDAExecutionProvider",
-    "CoreMLExecutionProvider",
     "CPUExecutionProvider",
 )
 _GRAPH_FILENAMES: dict[str, str] = {
@@ -653,7 +652,7 @@ class PyTorchDecisionEngine:
                             device=self._device, dtype=torch.long
                         ),
                         ordinal_positions=torch.from_numpy(ord_pos_c).to(
-                            device=self._device, dtype=torch.float32
+                            device=self._device, dtype=self._model_dtype
                         ),
                     )
                     _decode_chunk_into(

@@ -220,6 +220,73 @@ def test_onnx_engine_matches_pytorch_engine_on_all_primitives(
     assert onnx_engine.providers == ["CPUExecutionProvider"]
 
 
+def test_default_providers_exclude_coreml_and_handle_dynamic_shapes(
+    tiny_model: OmniDecisionForDecision,
+    tiny_tokenizer: Any,
+    tmp_path: Path,
+) -> None:
+    from omni_decision.runtime import DEFAULT_PROVIDERS, OnnxDecisionEngine
+
+    assert "CoreMLExecutionProvider" not in DEFAULT_PROVIDERS
+    assert DEFAULT_PROVIDERS == ("CUDAExecutionProvider", "CPUExecutionProvider")
+
+    fp32_dir = tmp_path / "onnx" / "fp32"
+    export_onnx_fp32(tiny_model, fp32_dir, opset=17)
+
+    # Default providers=None must work across differently-sized states and question counts.
+    engine = OnnxDecisionEngine(
+        onnx_dir=fp32_dir,
+        tokenizer=tiny_tokenizer,
+        max_state_length=64,
+        max_option_length=32,
+    )
+    assert "CoreMLExecutionProvider" not in engine.providers
+
+    out_small = engine.decide(
+        state="refund",
+        questions={
+            "q1": {"type": "boolean", "instructions": "urgent ticket"},
+        },
+    )
+    out_larger = engine.decide(
+        state="customer refund charge order error ticket help hello world test billing technical",
+        questions=_sample_questions(),
+    )
+    assert set(out_small["decisions"].keys()) == {"q1"}
+    assert set(out_larger["decisions"].keys()) == set(_sample_questions().keys())
+
+
+def test_pytorch_engine_matches_model_dtype_for_ordinal_positions(
+    tiny_model: OmniDecisionForDecision,
+    tiny_tokenizer: Any,
+) -> None:
+    import torch
+
+    from omni_decision.runtime import PyTorchDecisionEngine
+
+    bf16_model = tiny_model.to(dtype=torch.bfloat16)
+    engine = PyTorchDecisionEngine(
+        model=bf16_model,
+        tokenizer=tiny_tokenizer,
+        device="cpu",
+        precision="bf16",
+        max_state_length=64,
+        max_option_length=32,
+    )
+    out = engine.decide(
+        state="customer refund charge order",
+        questions={
+            "severity": {
+                "type": "score",
+                "instructions": "rate severity",
+                "criteria": ["low", "medium", "high", "urgent"],
+            },
+        },
+    )
+    assert set(out["decisions"].keys()) == {"severity"}
+    assert len(out["decisions"]["severity"]["probabilities"]) == 4
+
+
 def test_onnx_engine_filters_unavailable_providers_to_cpu_fallback(
     tiny_model: OmniDecisionForDecision,
     tiny_tokenizer: Any,
