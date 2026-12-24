@@ -391,3 +391,100 @@ def test_eval_cli_writes_report(tmp_path: Path) -> None:
     assert "release_gates" in saved
     assert "hardware" in saved
     assert saved["release_gates"]["gates_passed"] is False
+    assert saved["gates_passed"] is False
+    assert saved["checks"] == saved["release_gates"]["checks"]
+
+
+def test_zero_shot_and_oos_excluded_from_in_domain_macro_metrics() -> None:
+    cal = CalibrationArtifact.identity()
+    records: list[dict[str, Any]] = [
+        # Perfect in-domain dataset
+        {
+            "dataset_id": "ag_news",
+            "qtype": "choice",
+            "option_keys": ["a", "b"],
+            "logits": [8.0, -8.0],
+            "target_label": 0,
+        },
+        # Terrible zero-shot and OOS datasets (should NOT contaminate overall macro/micro metrics)
+        {
+            "dataset_id": "massive_zs",
+            "qtype": "choice",
+            "option_keys": ["a", "b"],
+            "logits": [-8.0, 8.0],
+            "target_label": 0,
+        },
+        {
+            "dataset_id": "arc_challenge_zs",
+            "qtype": "choice",
+            "option_keys": ["a", "b"],
+            "logits": [-8.0, 8.0],
+            "target_label": 0,
+        },
+        {
+            "dataset_id": "clinc_oos_abstention",
+            "qtype": "choice",
+            "option_keys": ["a", "b"],
+            "logits": [-8.0, 8.0],
+            "target_label": 0,
+            "is_oos": False,
+        },
+        {
+            "dataset_id": "clinc_oos_abstention",
+            "qtype": "choice",
+            "option_keys": ["a", "b"],
+            "logits": [0.1, 0.0],
+            "target_label": None,
+            "is_oos": True,
+        },
+    ]
+
+    report = evaluate_predictions(records, cal)
+    assert report["overall"]["macro_accuracy"] == pytest.approx(1.0)
+    assert report["overall"]["micro_accuracy"] == pytest.approx(1.0)
+    assert report["overall"]["macro_ece"] == pytest.approx(0.0, abs=1e-3)
+    assert report["overall"]["num_single_label_datasets"] == 1
+    assert report["overall"]["num_single_label_records"] == 1
+    # Zero-shot and OOS datasets still appear in per_dataset and clinc_oos_abstention
+    assert report["per_dataset"]["massive_zs"]["accuracy"] == pytest.approx(0.0)
+    assert report["per_dataset"]["arc_challenge_zs"]["accuracy"] == pytest.approx(0.0)
+    assert report["per_dataset"]["clinc_oos_abstention"]["accuracy"] == pytest.approx(0.0)
+    assert "clinc_oos_abstention" in report
+    assert report["clinc_oos_abstention"]["oos_count"] == 1
+    assert report["clinc_oos_abstention"]["in_scope_count"] == 1
+
+
+def test_eval_cli_sanitizes_non_finite_floats_to_null(tmp_path: Path) -> None:
+    preds_path = tmp_path / "preds.jsonl"
+    out_path = tmp_path / "eval_report.json"
+    cal_path = tmp_path / "calibration.json"
+    CalibrationArtifact.identity().save(cal_path)
+
+    # Single-class boolean produces NaN AUROC -> must serialize as strict JSON null
+    rows = [
+        {
+            "dataset_id": "boolq",
+            "qtype": "boolean",
+            "option_keys": ["false", "true"],
+            "logits": [-4.0, 4.0],
+            "target_label": 1,
+        }
+    ]
+    preds_path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+    exit_code = main(
+        [
+            "--predictions",
+            str(preds_path),
+            "--calibration",
+            str(cal_path),
+            "--output",
+            str(out_path),
+        ]
+    )
+    assert exit_code == 0
+    raw = out_path.read_text(encoding="utf-8")
+    assert "NaN" not in raw and "Infinity" not in raw
+    saved = json.loads(raw)
+    assert saved["boolean_auroc"] is None
+    assert saved["gates_passed"] is False

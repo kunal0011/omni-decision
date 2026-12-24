@@ -52,6 +52,9 @@ _GATE_OPS: dict[str, str] = {
 }
 
 _LATENCY_GATES: frozenset[str] = frozenset({"gpu_fp16_p50_ms", "cpu_int8_p50_ms"})
+ZERO_SHOT_OR_OOS_DATASETS: frozenset[str] = frozenset(
+    {"massive_zs", "arc_challenge_zs", "clinc_oos_abstention"}
+)
 _TYPE_ALIASES: dict[str, str] = {"noul": "boolean", "routing": "choice"}
 _PROB_EPS: float = 1e-12
 
@@ -402,7 +405,8 @@ def evaluate_predictions(
         lambda: ([], [], [])
     )
 
-    all_single: list[dict[str, Any]] = []
+    in_domain_single: list[dict[str, Any]] = []
+    in_domain_ds_ids: set[str] = set()
     all_bool: list[dict[str, Any]] = []
     all_score: list[dict[str, Any]] = []
     all_ml_cal: list[np.ndarray] = []
@@ -437,6 +441,12 @@ def evaluate_predictions(
             if bool(is_oos_flag):
                 continue
 
+        exclude_from_in_domain = (
+            dataset_id in ZERO_SHOT_OR_OOS_DATASETS
+            or bool(rec.get("eval_only", False))
+            or is_oos_flag is not None
+        )
+
         if norm_type == "multi_label":
             if rec.get("target_multi_label") is None:
                 continue
@@ -447,9 +457,10 @@ def evaluate_predictions(
             ds_cal.append(cal_p)
             ds_raw.append(raw_p)
             ds_tgt.append(target)
-            all_ml_cal.append(cal_p)
-            all_ml_raw.append(raw_p)
-            all_ml_tgt.append(target)
+            if not exclude_from_in_domain:
+                all_ml_cal.append(cal_p)
+                all_ml_raw.append(raw_p)
+                all_ml_tgt.append(target)
             continue
 
         target_label = _extract_single_target(rec, num_options)
@@ -494,7 +505,9 @@ def evaluate_predictions(
             "conformal_size": conformal_size,
         }
         per_ds_single[dataset_id].append(item)
-        all_single.append(item)
+        if not exclude_from_in_domain:
+            in_domain_single.append(item)
+            in_domain_ds_ids.add(dataset_id)
 
         if norm_type == "boolean":
             bool_item = {
@@ -502,7 +515,8 @@ def evaluate_predictions(
                 "y_bin": 1 if target_label == 1 else 0,
             }
             per_ds_bool[dataset_id].append(bool_item)
-            all_bool.append(bool_item)
+            if not exclude_from_in_domain:
+                all_bool.append(bool_item)
 
         if norm_type == "score":
             score_item = {
@@ -512,7 +526,8 @@ def evaluate_predictions(
                 "num_options": num_options,
             }
             per_ds_score[dataset_id].append(score_item)
-            all_score.append(score_item)
+            if not exclude_from_in_domain:
+                all_score.append(score_item)
 
     dataset_ids = sorted(set(per_ds_single.keys()) | set(per_ds_ml.keys()))
     per_dataset: dict[str, dict[str, Any]] = {}
@@ -542,9 +557,9 @@ def evaluate_predictions(
                 entry["count"] = len(ds_tgt)
         per_dataset[ds] = entry
 
-    single_ds_ids = sorted(per_ds_single.keys())
-    if all_single:
-        pooled = _summarize_single_label(all_single)
+    single_ds_ids = sorted(in_domain_ds_ids)
+    if in_domain_single:
+        pooled = _summarize_single_label(in_domain_single)
         macro_acc = float(np.mean([per_dataset[ds]["accuracy"] for ds in single_ds_ids]))
         macro_f1 = float(np.mean([per_dataset[ds]["macro_f1"] for ds in single_ds_ids]))
         macro_ece = float(np.mean([per_dataset[ds]["ece"] for ds in single_ds_ids]))
@@ -567,7 +582,7 @@ def evaluate_predictions(
             "selective_acc_80": pooled["selective_acc_80"],
             "conformal_coverage": pooled["conformal_coverage"],
             "num_single_label_datasets": len(single_ds_ids),
-            "num_single_label_records": len(all_single),
+            "num_single_label_records": len(in_domain_single),
             "num_multi_label_records": len(all_ml_tgt),
         }
     else:
@@ -777,6 +792,20 @@ def collect_hardware_metadata() -> dict[str, Any]:
     }
 
 
+def _sanitize_non_finite(obj: Any) -> Any:
+    """Recursively convert NaN/Inf floats to None for strict RFC 8259 JSON."""
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, np.floating):
+        val = float(obj)
+        return val if math.isfinite(val) else None
+    if isinstance(obj, dict):
+        return {k: _sanitize_non_finite(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_sanitize_non_finite(v) for v in obj]
+    return obj
+
+
 def _load_jsonl(path: Path) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     with path.open("r", encoding="utf-8") as f:
@@ -839,11 +868,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.latency is not None:
         report["latency"] = json.loads(Path(args.latency).read_text(encoding="utf-8"))
     report["hardware"] = collect_hardware_metadata()
-    report["release_gates"] = check_release_gates(
+    release_gates = check_release_gates(
         report, require_latency_gates=args.require_latency_gates
     )
+    report["release_gates"] = release_gates
+    report["gates_passed"] = bool(release_gates["gates_passed"])
+    report["checks"] = release_gates["checks"]
 
-    serialized = json.dumps(report, indent=2, sort_keys=True)
+    sanitized = _sanitize_non_finite(report)
+    serialized = json.dumps(sanitized, indent=2, sort_keys=True, allow_nan=False)
     if args.output is not None:
         out_path = Path(args.output)
         out_path.parent.mkdir(parents=True, exist_ok=True)

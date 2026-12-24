@@ -566,3 +566,141 @@ def test_cli_smoke_cpu_runs_end_to_end(tmp_path: Path) -> None:
     assert (out_dir / "latest" / "model.safetensors").exists()
     assert (out_dir / "best" / "model.safetensors").exists()
     assert (out_dir / "metrics.jsonl").exists()
+
+
+def test_gradient_checkpointing_forward_backward_transformers5(
+    tmp_path: Path,
+    tiny_model: OmniDecisionForDecision,
+    tiny_tokenizer,
+) -> None:
+    examples = _make_mixed_examples()
+    sampler = _ListSampler(examples)
+    cfg = TrainConfig(
+        stage=1,
+        output_dir=str(tmp_path / "ckpt_run"),
+        backbone_name_or_path=None,
+        max_steps=1,
+        effective_batch_size=4,
+        max_tokens_per_microbatch=512,
+        max_state_length=64,
+        max_option_length=32,
+        lr_backbone=1e-4,
+        lr_head=5e-4,
+        warmup_ratio=0.0,
+        precision="fp32",
+        gradient_checkpointing=True,
+        save_every=1,
+        eval_every=1,
+        seed=11,
+    )
+    res = run_training(
+        cfg=cfg,
+        model=tiny_model,
+        tokenizer=tiny_tokenizer,
+        train_sampler=sampler,
+        cal_examples=examples[:2],
+        resume="none",
+        device="cpu",
+    )
+    assert res["final_step"] == 1
+    assert math.isfinite(res["last_loss"])
+    # Verify both activation_checkpointing_enable and gradient_checkpointing_enable succeed.
+    tiny_model.gradient_checkpointing_enable()
+    tiny_model.activation_checkpointing_enable()
+
+
+def test_bak_recovery_and_sampler_rng_persistence_and_lightweight_best(
+    tmp_path: Path,
+    tiny_model: OmniDecisionForDecision,
+    tiny_tokenizer,
+) -> None:
+    import random as _random
+
+    class _RngSampler:
+        def __init__(self, examples: list[DecisionExample], seed: int) -> None:
+            self._examples = examples
+            self.rng = _random.Random(seed)
+
+        def sample_batch(self, batch_size: int) -> list[DecisionExample]:
+            return [self.rng.choice(self._examples) for _ in range(batch_size)]
+
+    examples = _make_mixed_examples()
+    output_dir = tmp_path / "recover"
+    sampler = _RngSampler(examples, seed=99)
+
+    cfg1 = TrainConfig(
+        stage=1,
+        output_dir=str(output_dir),
+        backbone_name_or_path=None,
+        max_steps=1,
+        effective_batch_size=4,
+        max_tokens_per_microbatch=512,
+        max_state_length=64,
+        max_option_length=32,
+        lr_backbone=1e-4,
+        lr_head=5e-4,
+        warmup_ratio=0.0,
+        precision="fp32",
+        gradient_checkpointing=False,
+        save_every=1,
+        eval_every=1,
+        seed=42,
+    )
+    run_training(
+        cfg=cfg1,
+        model=tiny_model,
+        tokenizer=tiny_tokenizer,
+        train_sampler=sampler,
+        cal_examples=examples[:2],
+        resume="none",
+        device="cpu",
+    )
+
+    # best/ omits optimizer.pt, scheduler.pt, and rng_state.pt; latest/ keeps them.
+    best_files = {p.name for p in (output_dir / "best").iterdir()}
+    assert best_files == {"model.safetensors", "config.json", "trainer_state.json"}
+    latest_files = {p.name for p in (output_dir / "latest").iterdir()}
+    assert {"optimizer.pt", "scheduler.pt", "rng_state.pt"}.issubset(latest_files)
+
+    # Record expected next random draw from sampler right after step 1 save.
+    expected_next_draw = _random.Random()
+    expected_next_draw.setstate(sampler.rng.getstate())
+    expected_val = expected_next_draw.random()
+
+    # Simulate crash where latest/ was moved to latest.bak/ before new latest/ replaced it.
+    (output_dir / "latest").rename(output_dir / "latest.bak")
+    assert not (output_dir / "latest").exists()
+
+    # Create a fresh sampler with a different seed; resume should recover latest.bak and restore RNG.
+    resumed_sampler = _RngSampler(examples, seed=12345)
+    cfg2 = TrainConfig(
+        stage=1,
+        output_dir=str(output_dir),
+        backbone_name_or_path=None,
+        max_steps=1,
+        effective_batch_size=4,
+        max_tokens_per_microbatch=512,
+        max_state_length=64,
+        max_option_length=32,
+        lr_backbone=1e-4,
+        lr_head=5e-4,
+        warmup_ratio=0.0,
+        precision="fp32",
+        gradient_checkpointing=False,
+        save_every=1,
+        eval_every=1,
+        seed=42,
+    )
+    res2 = run_training(
+        cfg=cfg2,
+        model=OmniDecisionForDecision(tiny_model.config),
+        tokenizer=tiny_tokenizer,
+        train_sampler=resumed_sampler,
+        cal_examples=examples[:2],
+        resume="auto",
+        device="cpu",
+    )
+    assert res2["final_step"] == 1
+    assert (output_dir / "latest" / "model.safetensors").exists()
+    assert not (output_dir / "latest.bak").exists()
+    assert resumed_sampler.rng.random() == pytest.approx(expected_val)

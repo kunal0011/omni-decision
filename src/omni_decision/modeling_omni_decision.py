@@ -254,14 +254,6 @@ class OmniDecisionForDecision(PreTrainedModel):
         self.decision_head = DecisionHead(config)
         self.post_init()
 
-    def _set_gradient_checkpointing(
-        self, enable: bool = True, gradient_checkpointing_func=None
-    ) -> None:
-        if hasattr(self.encoder, "gradient_checkpointing_enable") and enable:
-            self.encoder.gradient_checkpointing_enable()
-        elif hasattr(self.encoder, "gradient_checkpointing_disable") and not enable:
-            self.encoder.gradient_checkpointing_disable()
-
     def encode_states(
         self,
         input_ids: torch.Tensor,

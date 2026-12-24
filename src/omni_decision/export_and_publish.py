@@ -42,6 +42,26 @@ _REQUIRED_TOKENIZER_FILES: tuple[str, ...] = (
     "tokenizer_config.json",
 )
 _OPTIONAL_TOKENIZER_FILES: tuple[str, ...] = ("special_tokens_map.json",)
+_MODEL_INPUT_KEYS: tuple[str, ...] = (
+    "state_input_ids",
+    "state_attention_mask",
+    "option_input_ids",
+    "option_attention_mask",
+    "question_option_indices",
+    "option_attention_mask_q",
+    "question_state_index",
+    "question_type_ids",
+    "ordinal_positions",
+    "state_embedding",
+)
+_FP16_OP_BLOCK_LIST: tuple[str, ...] = (
+    "LayerNormalization",
+    "SimplifiedLayerNormalization",
+    "Softmax",
+    "ReduceMean",
+    "Pow",
+    "Sqrt",
+)
 
 
 class _BackboneWrapper(nn.Module):
@@ -311,6 +331,9 @@ def convert_onnx_fp16(fp32_dir: Path, fp16_dir: Path) -> dict[str, Path]:
     dst_dir = Path(fp16_dir)
     dst_dir.mkdir(parents=True, exist_ok=True)
 
+    default_block = list(getattr(onnx_float16, "DEFAULT_OP_BLOCK_LIST", ()))
+    op_block_list = list(dict.fromkeys([*default_block, *_FP16_OP_BLOCK_LIST]))
+
     outputs: dict[str, Path] = {}
     for key, filename in _GRAPH_FILENAMES.items():
         src_path = src_dir / filename
@@ -321,6 +344,7 @@ def convert_onnx_fp16(fp32_dir: Path, fp16_dir: Path) -> dict[str, Path]:
         model_fp16 = onnx_float16.convert_float_to_float16(
             model_fp32,
             keep_io_types=True,
+            op_block_list=op_block_list,
         )
         onnx.save(model_fp16, str(dst_path))
         onnx.checker.check_model(str(dst_path))
@@ -366,6 +390,7 @@ def verify_onnx_parity(
             pt_inputs = {
                 k: v.to(model_device) if isinstance(v, torch.Tensor) else v
                 for k, v in batch.items()
+                if k in _MODEL_INPUT_KEYS
             }
             pt_logits = model(**pt_inputs)["logits"].detach().cpu().to(torch.float32).numpy()
     finally:
@@ -443,13 +468,40 @@ def verify_onnx_parity(
     }
 
 
+def _resolve_gates_passed(eval_report: dict[str, Any]) -> bool:
+    if "gates_passed" in eval_report:
+        return eval_report.get("gates_passed") is True
+    release_gates = eval_report.get("release_gates")
+    if isinstance(release_gates, dict):
+        return release_gates.get("gates_passed") is True
+    return False
+
+
 def _render_model_card(
     repo_id: str,
     eval_report: dict[str, Any],
 ) -> str:
-    gates_passed = eval_report.get("gates_passed") is True
+    gates_passed = _resolve_gates_passed(eval_report)
     gate_status = "PASS" if gates_passed else "FAIL (private staging)"
-    metrics = eval_report.get("metrics", {}) if isinstance(eval_report.get("metrics"), dict) else {}
+
+    metrics: dict[str, Any] = {}
+    overall = eval_report.get("overall")
+    if isinstance(overall, dict):
+        for key, value in overall.items():
+            if isinstance(value, (int, float, str, bool)) or value is None:
+                metrics[f"overall.{key}"] = value
+    checks = eval_report.get("checks")
+    if not isinstance(checks, dict):
+        release_gates = eval_report.get("release_gates")
+        checks = release_gates.get("checks") if isinstance(release_gates, dict) else None
+    if isinstance(checks, dict):
+        for key, entry in checks.items():
+            if isinstance(entry, dict):
+                val = entry.get("value")
+                status = "PASS" if entry.get("passed") is True else "FAIL"
+                metrics[key] = f"{val} ({status})"
+    if not metrics and isinstance(eval_report.get("metrics"), dict):
+        metrics = dict(eval_report["metrics"])
 
     gate_lines = [
         "| Gate | Threshold |",
@@ -613,7 +665,7 @@ def publish_to_hf_hub(
     eval_report_path = staged / "eval_report.json"
     if eval_report_path.is_file():
         eval_report = json.loads(eval_report_path.read_text(encoding="utf-8"))
-        gates_passed = eval_report.get("gates_passed") is True
+        gates_passed = _resolve_gates_passed(eval_report)
     else:
         gates_passed = False
 

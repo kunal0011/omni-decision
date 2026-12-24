@@ -138,6 +138,30 @@ def test_adapters_handle_missing_labels_and_soft_target_fallback() -> None:
         assert q.target_probs is None
         assert q.target_label is not None
 
+    # typed_decisions with null probability value falls back cleanly to hard target_label
+    null_prob_row = {
+        "id": "td_null_prob",
+        "state": {"msg": "test"},
+        "questions": {
+            "route": {
+                "type": "choice",
+                "instructions": "pick route",
+                "criteria": {"a": "opt a", "b": "opt b"},
+            }
+        },
+        "gold": {
+            "route": {
+                "type": "choice",
+                "label": "a",
+                "probabilities": {"a": 0.5, "b": None},
+            }
+        },
+    }
+    null_prob_ex = ADAPTER_REGISTRY["typed_decisions"](null_prob_row, "train", rng, {"row_idx": 0})
+    assert null_prob_ex is not None
+    assert null_prob_ex.questions[0].target_probs is None
+    assert null_prob_ex.questions[0].target_label == null_prob_ex.questions[0].option_keys.index("a")
+
     # typed_decisions with empty gold skips cleanly
     assert ADAPTER_REGISTRY["typed_decisions"](td_rows[2], "train", rng, {"row_idx": 2}) is None
 

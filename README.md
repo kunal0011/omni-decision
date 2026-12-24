@@ -130,8 +130,21 @@ example = DecisionExample(
     ],
 )
 batch = collate_decision_batch([example], tokenizer, max_state_length=2048, max_option_length=128)
+model_input_keys = (
+    "state_input_ids",
+    "state_attention_mask",
+    "option_input_ids",
+    "option_attention_mask",
+    "question_option_indices",
+    "option_attention_mask_q",
+    "question_state_index",
+    "question_type_ids",
+    "ordinal_positions",
+    "state_embedding",
+)
+model_inputs = {k: v for k, v in batch.items() if k in model_input_keys}
 with torch.no_grad():
-    logits = model(**batch)["logits"]
+    logits = model(**model_inputs)["logits"]
 print(logits)
 ```
 

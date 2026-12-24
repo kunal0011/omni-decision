@@ -306,3 +306,178 @@ def test_package_hf_manifest_and_private_on_fail_publish(
     assert create_call["private"] is False
     update_call = next(k for name, k in calls if name == "update_repo_settings")
     assert update_call["private"] is False
+
+
+def test_verify_onnx_parity_accepts_collated_batch_with_extra_keys(
+    tiny_model: OmniDecisionForDecision,
+    tiny_tokenizer: Any,
+    tmp_path: Path,
+) -> None:
+    from omni_decision.export_and_publish import export_onnx_fp32, verify_onnx_parity
+    from omni_decision.processing_omni_decision import (
+        DecisionExample,
+        QuestionSpec,
+        collate_decision_batch,
+        format_option_texts,
+    )
+
+    keys, texts = format_option_texts(
+        "routing",
+        "route ticket",
+        {"billing": "refund charge", "technical": "error help"},
+    )
+    ex = DecisionExample(
+        example_id="ex_1",
+        dataset_id="demo",
+        state="refund charge customer",
+        questions=[
+            QuestionSpec(
+                key="queue",
+                qtype="choice",
+                requested_type="routing",
+                instructions="route ticket",
+                option_keys=keys,
+                option_texts=texts,
+                ordinal_positions=[0.0, 0.0],
+                target_label=0,
+            )
+        ],
+    )
+    collated = collate_decision_batch(
+        [ex],
+        tiny_tokenizer,
+        max_state_length=32,
+        max_option_length=16,
+        shuffle_options=False,
+    )
+    assert len(collated) > 10  # includes target/metadata keys
+
+    fp32_dir = tmp_path / "onnx" / "fp32"
+    export_onnx_fp32(tiny_model, fp32_dir, opset=17)
+    metrics = verify_onnx_parity(tiny_model, fp32_dir, collated, atol=1e-4)
+    assert metrics["max_abs_diff"] <= 1e-4
+    assert metrics["top1_agreement"] == 1.0
+
+
+def test_eval_report_integration_with_package_and_publish(
+    tiny_model: OmniDecisionForDecision,
+    tiny_tokenizer: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from omni_decision import export_and_publish as mod
+    from omni_decision.evaluation import check_release_gates, evaluate_predictions
+
+    model_dir = tmp_path / "model"
+    model_dir.mkdir(parents=True)
+    tiny_model.save_pretrained(model_dir, safe_serialization=True)
+    tiny_tokenizer.save_pretrained(model_dir)
+
+    onnx_root = tmp_path / "onnx"
+    mod.export_onnx_fp32(tiny_model, onnx_root / "fp32", opset=17)
+    mod.quantize_onnx_int8(onnx_root / "fp32", onnx_root / "int8")
+
+    cal = CalibrationArtifact.identity()
+    records = [
+        {
+            "dataset_id": "typed_decisions",
+            "qtype": "choice",
+            "option_keys": ["a", "b"],
+            "logits": [6.0, -6.0],
+            "target_label": 0,
+        },
+        {
+            "dataset_id": "boolq",
+            "qtype": "boolean",
+            "option_keys": ["false", "true"],
+            "logits": [6.0, -6.0],
+            "target_label": 0,
+        },
+        {
+            "dataset_id": "boolq",
+            "qtype": "boolean",
+            "option_keys": ["false", "true"],
+            "logits": [-6.0, 6.0],
+            "target_label": 1,
+        },
+        {
+            "dataset_id": "helpsteer2",
+            "qtype": "score",
+            "option_keys": ["0", "1", "2", "3", "4"],
+            "logits": [-10.0, -10.0, 10.0, -10.0, -10.0],
+            "target_label": 2,
+        },
+    ]
+
+    # Case 1: real report with passing gates (only nested release_gates, no top-level gates_passed)
+    pass_report = evaluate_predictions(records, cal)
+    pass_report["onnx_parity"] = {
+        "fp32_max_abs_diff": 1e-5,
+        "int8_top1_agreement": 0.995,
+        "int8_ece_delta": 0.005,
+    }
+    pass_report["release_gates"] = check_release_gates(pass_report)
+    assert pass_report["release_gates"]["gates_passed"] is True
+
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    class FakeHfApi:
+        def __init__(self, token: str | None = None) -> None:
+            calls.append(("init", {"token": token}))
+
+        def create_repo(self, **kwargs: Any) -> SimpleNamespace:
+            calls.append(("create_repo", kwargs))
+            return SimpleNamespace(repo_id=kwargs["repo_id"])
+
+        def upload_folder(self, **kwargs: Any) -> None:
+            calls.append(("upload_folder", kwargs))
+
+        def update_repo_settings(self, **kwargs: Any) -> None:
+            calls.append(("update_repo_settings", kwargs))
+
+    monkeypatch.setattr(mod, "HfApi", FakeHfApi)
+
+    staged_pass = mod.package_hf_repo(
+        model_dir=model_dir,
+        onnx_root=onnx_root,
+        eval_report=pass_report,
+        calibration=cal,
+        output_dir=tmp_path / "staged_pass",
+    )
+    readme_pass = (staged_pass / "README.md").read_text(encoding="utf-8")
+    assert "**PASS**" in readme_pass
+    assert "overall.macro_accuracy" in readme_pass
+    assert "overall_macro_accuracy" in readme_pass
+    pub_pass = mod.publish_to_hf_hub(
+        staged_dir=staged_pass,
+        repo_id="kunal0011/omni-decision-v1",
+        make_public_if_passed=True,
+        token="hf_test",
+    )
+    assert pub_pass["gates_passed"] is True
+    assert pub_pass["private"] is False
+
+    # Case 2: real report with failing gates stays private
+    fail_report = evaluate_predictions(records, cal)
+    fail_report["release_gates"] = check_release_gates(fail_report)  # missing onnx_parity -> fail
+    assert fail_report["release_gates"]["gates_passed"] is False
+    fail_report["gates_passed"] = False
+    fail_report["checks"] = fail_report["release_gates"]["checks"]
+
+    staged_fail = mod.package_hf_repo(
+        model_dir=model_dir,
+        onnx_root=onnx_root,
+        eval_report=fail_report,
+        calibration=cal,
+        output_dir=tmp_path / "staged_fail",
+    )
+    readme_fail = (staged_fail / "README.md").read_text(encoding="utf-8")
+    assert "FAIL (private staging)" in readme_fail
+    pub_fail = mod.publish_to_hf_hub(
+        staged_dir=staged_fail,
+        repo_id="kunal0011/omni-decision-v1",
+        make_public_if_passed=True,
+        token="hf_test",
+    )
+    assert pub_fail["gates_passed"] is False
+    assert pub_fail["private"] is True

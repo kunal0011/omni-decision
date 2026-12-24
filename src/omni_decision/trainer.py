@@ -226,12 +226,18 @@ def _fsync_dir(path: Path) -> None:
 def _cleanup_stale_tmp_dirs(output_dir: Path) -> None:
     if not output_dir.exists():
         return
-    for entry in output_dir.iterdir():
+    # Recover any orphaned .bak checkpoint whose target directory is missing.
+    for entry in sorted(output_dir.iterdir()):
+        if entry.is_dir() and entry.name.endswith(".bak"):
+            target = output_dir / entry.name[: -len(".bak")]
+            if not target.exists():
+                os.replace(entry, target)
+    for entry in sorted(output_dir.iterdir()):
         if entry.is_dir() and (entry.name.endswith(".tmp") or entry.name.endswith(".bak")):
             shutil.rmtree(entry, ignore_errors=True)
 
 
-def _capture_rng_state() -> dict[str, Any]:
+def _capture_rng_state(sampler: Any = None) -> dict[str, Any]:
     state: dict[str, Any] = {
         "python": random.getstate(),
         "numpy": np.random.get_state(),
@@ -239,10 +245,13 @@ def _capture_rng_state() -> dict[str, Any]:
     }
     if torch.cuda.is_available():
         state["cuda"] = torch.cuda.get_rng_state_all()
+    sampler_rng = getattr(sampler, "rng", None)
+    if sampler_rng is not None and hasattr(sampler_rng, "getstate"):
+        state["sampler_rng"] = sampler_rng.getstate()
     return state
 
 
-def _restore_rng_state(state: dict[str, Any]) -> None:
+def _restore_rng_state(state: dict[str, Any], sampler: Any = None) -> None:
     if "python" in state:
         random.setstate(state["python"])
     if "numpy" in state:
@@ -258,6 +267,9 @@ def _restore_rng_state(state: dict[str, Any]) -> None:
             for s in state["cuda"]
         ]
         torch.cuda.set_rng_state_all(cuda_states)
+    sampler_rng = getattr(sampler, "rng", None)
+    if "sampler_rng" in state and sampler_rng is not None and hasattr(sampler_rng, "setstate"):
+        sampler_rng.setstate(state["sampler_rng"])
 
 
 def save_atomic_checkpoint(
@@ -266,8 +278,11 @@ def save_atomic_checkpoint(
     optimizer: Any,
     scheduler: Any,
     state: dict[str, Any],
+    *,
+    save_optimizer: bool = True,
+    train_sampler: Any = None,
 ) -> None:
-    """Atomically write a full training checkpoint to ``ckpt_dir`` via ``<ckpt_dir>.tmp``."""
+    """Atomically write a training checkpoint to ``ckpt_dir`` via ``<ckpt_dir>.tmp``."""
     target_dir = Path(ckpt_dir)
     parent = target_dir.parent
     parent.mkdir(parents=True, exist_ok=True)
@@ -287,19 +302,20 @@ def save_atomic_checkpoint(
         model.config.to_json_file(str(config_path))
         _fsync_file(config_path)
 
-        if optimizer is not None:
+        if save_optimizer and optimizer is not None:
             opt_path = tmp_dir / "optimizer.pt"
             torch.save(optimizer.state_dict(), opt_path)
             _fsync_file(opt_path)
 
-        if scheduler is not None:
+        if save_optimizer and scheduler is not None:
             sched_path = tmp_dir / "scheduler.pt"
             torch.save(scheduler.state_dict(), sched_path)
             _fsync_file(sched_path)
 
-        rng_path = tmp_dir / "rng_state.pt"
-        torch.save(_capture_rng_state(), rng_path)
-        _fsync_file(rng_path)
+        if save_optimizer:
+            rng_path = tmp_dir / "rng_state.pt"
+            torch.save(_capture_rng_state(train_sampler), rng_path)
+            _fsync_file(rng_path)
 
         state_path = tmp_dir / "trainer_state.json"
         state_path.write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
@@ -343,6 +359,8 @@ def load_checkpoint_if_exists(
     optimizer: Any,
     scheduler: Any,
     resume: str = "auto",
+    *,
+    train_sampler: Any = None,
 ) -> dict[str, Any] | None:
     """Restore training state from ``latest/`` (ignoring ``latest.tmp/``) or an explicit path."""
     mode = (resume or "").strip()
@@ -370,7 +388,10 @@ def load_checkpoint_if_exists(
 
     rng_path = ckpt_dir / "rng_state.pt"
     if rng_path.exists():
-        _restore_rng_state(torch.load(rng_path, map_location="cpu", weights_only=False))
+        _restore_rng_state(
+            torch.load(rng_path, map_location="cpu", weights_only=False),
+            sampler=train_sampler,
+        )
 
     return json.loads((ckpt_dir / "trainer_state.json").read_text(encoding="utf-8"))
 
@@ -635,6 +656,7 @@ def run_training(
         optimizer=optimizer,
         scheduler=scheduler,
         resume=resume,
+        train_sampler=train_sampler,
     )
 
     if loaded_state is None and cfg.init_from_checkpoint:
@@ -790,7 +812,15 @@ def run_training(
                     "best_cal_loss": best_cal_loss,
                     "last_loss": step_loss,
                 }
-                save_atomic_checkpoint(output_dir / "best", model, optimizer, scheduler, best_state)
+                save_atomic_checkpoint(
+                    output_dir / "best",
+                    model,
+                    None,
+                    None,
+                    best_state,
+                    save_optimizer=False,
+                    train_sampler=train_sampler,
+                )
 
         should_save = step % cfg.save_every == 0 or step == target_steps
         if should_save:
@@ -800,7 +830,15 @@ def run_training(
                 "best_cal_loss": best_cal_loss if math.isfinite(best_cal_loss) else None,
                 "last_loss": step_loss,
             }
-            save_atomic_checkpoint(output_dir / "latest", model, optimizer, scheduler, ckpt_state)
+            save_atomic_checkpoint(
+                output_dir / "latest",
+                model,
+                optimizer,
+                scheduler,
+                ckpt_state,
+                save_optimizer=True,
+                train_sampler=train_sampler,
+            )
 
     avg_sec_per_step = (sum(step_times) / len(step_times)) if step_times else 0.0
     peak_vram_gb = (

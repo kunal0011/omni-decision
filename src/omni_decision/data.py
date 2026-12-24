@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import random
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
@@ -718,10 +719,26 @@ def adapt_typed_decisions(
         raw_probs = q_gold.get("probabilities")
         target_probs: list[float] | None = None
         if isinstance(raw_probs, dict) and raw_probs:
-            vec = [max(0.0, float(raw_probs.get(k, 0.0))) for k in option_keys]
-            total = sum(vec)
-            if total > 0.0:
-                target_probs = [v / total for v in vec]
+            parsed_vec: list[float] = []
+            valid_probs = True
+            for k in option_keys:
+                raw_val = raw_probs.get(k, 0.0)
+                if raw_val is None or isinstance(raw_val, bool):
+                    valid_probs = False
+                    break
+                try:
+                    fval = float(raw_val)
+                except (TypeError, ValueError):
+                    valid_probs = False
+                    break
+                if not math.isfinite(fval):
+                    valid_probs = False
+                    break
+                parsed_vec.append(max(0.0, fval))
+            if valid_probs:
+                total = sum(parsed_vec)
+                if total > 0.0:
+                    target_probs = [v / total for v in parsed_vec]
 
         raw_label = q_gold.get("label")
         target_label: int | None = None
