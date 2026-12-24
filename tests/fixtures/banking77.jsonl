@@ -1,0 +1,4 @@
+{"text": "I am still waiting on my card?", "label": 11, "label_text": "card_arrival"}
+{"text": "Why was I charged twice for coffee?", "label": 63, "label_text": "transaction_charged_twice"}
+{"text": "Where is my refund?", "label": 51, "label_text": "Refund_not_showing_up"}
+{"text": "Invalid label row.", "label": 999, "label_text": "unknown"}

@@ -1,0 +1,3 @@
+{"prompt": "Explain recursion briefly.", "response": "Recursion is a function calling itself with a base case.", "helpfulness": 4, "correctness": 4, "coherence": 4, "complexity": 2, "verbosity": 1}
+{"prompt": "Write a poem.", "response": "Words go here.", "helpfulness": 1, "correctness": 2, "coherence": 2, "complexity": 0, "verbosity": 0}
+{"prompt": "Bad scores.", "response": "Skip.", "helpfulness": null, "correctness": 9, "coherence": -1, "complexity": null, "verbosity": null}

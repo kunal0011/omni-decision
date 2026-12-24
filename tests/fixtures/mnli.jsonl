@@ -1,0 +1,4 @@
+{"premise": "A dog runs across the park.", "hypothesis": "An animal is outdoors.", "label": 0}
+{"premise": "A woman reads a book.", "hypothesis": "She is reading fiction.", "label": 1}
+{"premise": "The train arrived early.", "hypothesis": "The train was delayed.", "label": 2}
+{"premise": "Invalid row.", "hypothesis": "Skip me.", "label": -1}

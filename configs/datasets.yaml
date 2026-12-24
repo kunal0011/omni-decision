@@ -1,0 +1,265 @@
+# Verified Dataset Registry for OmniDecision v1 (Spec §7.1–7.2)
+# Per-stage weights represent per-state sampling probability only (sum to 1.000 per stage).
+# Per-question training loss weight is always uniform 1.0.
+
+datasets:
+  typed_decisions:
+    repo_id: LocalLLaMA/typed-decisions
+    config: all
+    splits:
+      train: train
+      cal: test
+      test: test
+    hash_split:
+      splits: [cal, test]
+      scheme: 50_50_cal_test
+      id_column: id
+    required_columns: [id, workflow, state, questions, gold, label_agreement, n_questions]
+    license: Apache-2.0
+    primitives: [choice, noul, score]
+    soft_targets: true
+    stage1_weight: 0.015
+    stage2_weight: 0.06
+    eval_only: false
+    enabled: true
+    notes: "Splits test 50/50 by deterministic record-ID hash into cal and test; uses gold[q].probabilities."
+
+  boolq:
+    repo_id: google/boolq
+    config: default
+    splits:
+      train: train
+      cal: validation
+      test: validation
+    hash_split:
+      splits: [cal, test]
+      scheme: 50_50_cal_test
+    required_columns: [question, answer, passage]
+    license: CC-BY-SA-3.0
+    primitives: [boolean]
+    stage1_weight: 0.06
+    stage2_weight: 0.04
+    eval_only: false
+    enabled: true
+    notes: "Passage verification."
+
+  mnli:
+    repo_id: nyu-mll/multi_nli
+    config: default
+    splits:
+      train: train
+      cal: validation_matched
+      test: validation_mismatched
+    required_columns: [premise, hypothesis, label]
+    license: MIT/CC-BY
+    primitives: [choice, boolean]
+    stage1_weight: 0.17
+    stage2_weight: 0.06
+    eval_only: false
+    enabled: true
+    notes: "3-way NLI plus derived boolean entailment question."
+
+  snli:
+    repo_id: stanfordnlp/snli
+    config: plain_text
+    splits:
+      train: train
+      cal: validation
+      test: test
+    required_columns: [premise, hypothesis, label]
+    license: CC-BY-SA-4.0
+    primitives: [choice]
+    stage1_weight: 0.10
+    stage2_weight: 0.03
+    eval_only: false
+    enabled: true
+    notes: "Short-text NLI; filters label == -1."
+
+  halueval:
+    repo_id: pminervini/HaluEval
+    configs: [qa_samples, dialogue_samples, summarization_samples]
+    splits:
+      train: data
+      cal: data
+      test: data
+    hash_split:
+      splits: [train, cal, test]
+      scheme: 90_5_5
+    required_columns: [hallucination]
+    config_columns:
+      qa_samples: [knowledge, question, answer, hallucination]
+      dialogue_samples: [knowledge, dialogue_history, response, hallucination]
+      summarization_samples: [document, summary, hallucination]
+    license: Apache-2.0
+    primitives: [boolean]
+    stage1_weight: 0.10
+    stage2_weight: 0.16
+    eval_only: false
+    enabled: true
+    notes: "90/5/5 deterministic hash split across qa_samples, dialogue_samples, summarization_samples."
+
+  aegis_safety:
+    repo_id: nvidia/Aegis-AI-Content-Safety-Dataset-2.0
+    config: default
+    splits:
+      train: train
+      cal: validation
+      test: test
+    required_columns: [prompt, response, prompt_label, response_label, violated_categories]
+    license: CC-BY-4.0
+    primitives: [boolean, multi_label]
+    stage1_weight: 0.11
+    stage2_weight: 0.16
+    eval_only: false
+    enabled: true
+    notes: "Prompt & response safety guardrails; skips rows with null labels."
+
+  banking77:
+    repo_id: mteb/banking77
+    config: default
+    splits:
+      train: train
+      cal: test
+      test: test
+    hash_split:
+      splits: [cal, test]
+      scheme: 50_50_cal_test
+    required_columns: [text, label, label_text]
+    license: MIT
+    primitives: [choice]
+    stage1_weight: 0.06
+    stage2_weight: 0.06
+    eval_only: false
+    enabled: true
+    notes: "77 banking intents; train caps to <=12 options preserving gold, eval uses all 77."
+
+  clinc_oos:
+    repo_id: clinc/clinc_oos
+    config: plus
+    splits:
+      train: train
+      cal: validation
+      test: test
+    required_columns: [text, intent]
+    license: CC-BY-3.0
+    primitives: [choice]
+    oos_policy: exclude_oos
+    stage1_weight: 0.07
+    stage2_weight: 0.05
+    eval_only: false
+    enabled: true
+    notes: "150 in-scope intents; oos class strictly reserved for clinc_oos_abstention eval."
+
+  ag_news:
+    repo_id: fancyzhx/ag_news
+    config: default
+    splits:
+      train: train
+      cal: test
+      test: test
+    hash_split:
+      splits: [cal, test]
+      scheme: 50_50_cal_test
+    required_columns: [text, label]
+    license: unknown
+    primitives: [choice]
+    stage1_weight: 0.05
+    stage2_weight: 0.02
+    eval_only: false
+    enabled: true
+    notes: "4-way topic routing (license flagged for user confirmation)."
+
+  helpsteer2:
+    repo_id: nvidia/HelpSteer2
+    config: default
+    splits:
+      train: train
+      cal: validation
+      test: validation
+    hash_split:
+      splits: [cal, test]
+      scheme: 50_50_cal_test
+    required_columns: [prompt, response, helpfulness, correctness, coherence, complexity, verbosity]
+    license: CC-BY-4.0
+    primitives: [score]
+    stage1_weight: 0.13
+    stage2_weight: 0.24
+    eval_only: false
+    enabled: true
+    notes: "0-4 ordinal rubrics; Stage 1 samples 1-3 Q/state, Stage 2 uses all 5 Q/state."
+
+  sst5:
+    repo_id: SetFit/sst5
+    config: default
+    splits:
+      train: train
+      cal: validation
+      test: test
+    required_columns: [text, label, label_text]
+    license: Public (Stanford SST)
+    primitives: [score]
+    stage1_weight: 0.045
+    stage2_weight: 0.04
+    eval_only: false
+    enabled: true
+    notes: "5-level ordinal sentiment rubric (0-4)."
+
+  go_emotions:
+    repo_id: google-research-datasets/go_emotions
+    config: simplified
+    splits:
+      train: train
+      cal: validation
+      test: test
+    required_columns: [text, labels, id]
+    license: Apache-2.0
+    primitives: [multi_label]
+    stage1_weight: 0.09
+    stage2_weight: 0.08
+    eval_only: false
+    enabled: true
+    notes: "28 emotions; train caps to <=12 keeping all positives, eval uses all 28."
+
+  # Strictly held-out zero-shot & OOS evaluation corpora (never trained on)
+  massive_zs:
+    repo_id: SetFit/amazon_massive_intent_en-US
+    config: default
+    splits:
+      test: test
+    required_columns: [id, label, text, label_text]
+    license: CC-BY-4.0
+    primitives: [choice]
+    stage1_weight: 0.0
+    stage2_weight: 0.0
+    eval_only: true
+    enabled: true
+    notes: "Zero-shot 60-intent routing accuracy & ECE."
+
+  arc_challenge_zs:
+    repo_id: allenai/ai2_arc
+    config: ARC-Challenge
+    splits:
+      test: test
+    required_columns: [id, question, choices, answerKey]
+    license: CC-BY-SA-4.0
+    primitives: [choice]
+    stage1_weight: 0.0
+    stage2_weight: 0.0
+    eval_only: true
+    enabled: true
+    notes: "Zero-shot science reasoning 4-way choice accuracy & ECE."
+
+  clinc_oos_abstention:
+    repo_id: clinc/clinc_oos
+    config: plus
+    splits:
+      test: test
+    required_columns: [text, intent]
+    license: CC-BY-3.0
+    primitives: [choice]
+    oos_policy: include_oos_as_abstention
+    stage1_weight: 0.0
+    stage2_weight: 0.0
+    eval_only: true
+    enabled: true
+    notes: "Out-of-scope abstention AUROC (in-scope vs oos_id)."
