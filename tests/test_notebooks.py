@@ -84,9 +84,13 @@ def test_notebooks_valid_json_syntax_and_no_secrets() -> None:
 
     check_pos = nb1_text.find("omni-decision-check-data --live")
     train_pos = nb1_text.find("omni-decision-train")
-    assert check_pos != -1, "01_preflight_and_train.ipynb must call omni-decision-check-data --live"
+    assert check_pos != -1, (
+        "01_preflight_and_train.ipynb must call omni-decision-check-data --live"
+    )
     assert train_pos != -1, "01_preflight_and_train.ipynb must call omni-decision-train"
-    assert check_pos < train_pos, "omni-decision-check-data --live must run before omni-decision-train"
+    assert check_pos < train_pos, (
+        "omni-decision-check-data --live must run before omni-decision-train"
+    )
 
 
 def test_notebook_01_preflight_and_training_contract() -> None:
