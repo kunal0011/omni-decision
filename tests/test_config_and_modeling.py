@@ -27,9 +27,17 @@ def test_config_roundtrip_and_auto_map(tiny_config: OmniDecisionConfig) -> None:
         "multi_label": 3,
     }
 
-    raw = json.dumps(tiny_config.to_dict())
+    raw_dict = tiny_config.to_dict()
+    assert "auto_map" in raw_dict
+    assert "AutoConfig" in raw_dict["auto_map"]
+    assert "AutoModel" in raw_dict["auto_map"]
+
+    raw = json.dumps(raw_dict)
     reloaded = OmniDecisionConfig.from_dict(json.loads(raw))
     assert reloaded.model_type == "omni_decision"
+    assert reloaded.auto_map == raw_dict["auto_map"]
+    assert "AutoConfig" in reloaded.auto_map
+    assert "AutoModel" in reloaded.auto_map
     assert reloaded.head_num_layers == tiny_config.head_num_layers
     assert reloaded.head_num_heads == tiny_config.head_num_heads
     assert reloaded.head_ffn_dim == tiny_config.head_ffn_dim

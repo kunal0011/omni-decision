@@ -20,7 +20,7 @@ class OmniDecisionConfig(PretrainedConfig):
     """Configuration class for :class:`OmniDecisionForDecision`."""
 
     model_type = "omni_decision"
-    auto_map: ClassVar[dict[str, str]] = {
+    DEFAULT_AUTO_MAP: ClassVar[dict[str, str]] = {
         "AutoConfig": "configuration_omni_decision.OmniDecisionConfig",
         "AutoModel": "modeling_omni_decision.OmniDecisionForDecision",
     }
@@ -42,9 +42,11 @@ class OmniDecisionConfig(PretrainedConfig):
         multi_label_threshold: float = 0.5,
         abstain_threshold: float = 0.5,
         logit_clamp_value: float = -1e9,
+        auto_map: dict[str, str] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
+        self.auto_map = dict(auto_map) if auto_map is not None else dict(self.DEFAULT_AUTO_MAP)
         self.backbone_name_or_path = backbone_name_or_path
         if backbone_config is None:
             self.backbone_config: dict[str, Any] | None = None

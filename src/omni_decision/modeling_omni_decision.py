@@ -87,6 +87,8 @@ class _ExplicitMultiHeadAttention(nn.Module):
         mask = key_mask.bool().unsqueeze(1).unsqueeze(2)  # [B, 1, 1, T_k]
         attn_scores = attn_scores.masked_fill(~mask, -1e9)
         attn_probs = F.softmax(attn_scores, dim=-1).to(v.dtype)
+        # Zero out masked positions (safety if a row is fully padded).
+        attn_probs = attn_probs * mask.to(attn_probs.dtype)
         attn_probs = self.attn_dropout(attn_probs)
 
         context = torch.matmul(attn_probs, v)
