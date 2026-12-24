@@ -1,0 +1,4 @@
+{"premise": "Two children play soccer.", "hypothesis": "Kids are playing a sport.", "label": 0}
+{"premise": "A man stands by a car.", "hypothesis": "He owns the car.", "label": 1}
+{"premise": "A cat sleeps on the sofa.", "hypothesis": "The cat is running.", "label": 2}
+{"premise": "Unlabeled consensus row.", "hypothesis": "No label.", "label": -1}

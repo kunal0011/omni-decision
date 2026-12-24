@@ -1,0 +1,55 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "omni-decision"
+version = "0.1.0"
+description = "Non-autoregressive System 1 Decision Model and Production Decision API on ModernBERT-large."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+authors = [{ name = "Kunal Kumar" }]
+dependencies = [
+    "torch",
+    "transformers",
+    "datasets",
+    "safetensors",
+    "huggingface-hub",
+    "onnx",
+    "onnxruntime",
+    "numpy",
+    "scipy",
+    "pyyaml",
+    "tqdm",
+    "fastapi",
+    "pydantic>=2",
+    "uvicorn",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "httpx",
+    "ruff",
+]
+
+[project.scripts]
+omni-decision-check-data = "omni_decision.data:main"
+omni-decision-train = "omni_decision.trainer:main"
+omni-decision-eval = "omni_decision.evaluation:main"
+omni-decision-export = "omni_decision.export_and_publish:main"
+omni-decision-serve = "omni_decision.api.server:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

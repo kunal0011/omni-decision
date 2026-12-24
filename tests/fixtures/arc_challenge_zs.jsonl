@@ -1,0 +1,3 @@
+{"id": "arc_1", "question": "Which organ pumps blood?", "choices": {"text": ["Lungs", "Heart", "Liver", "Brain"], "label": ["A", "B", "C", "D"]}, "answerKey": "B"}
+{"id": "arc_2", "question": "What gas do plants absorb during photosynthesis?", "choices": {"text": ["Oxygen", "Nitrogen", "Carbon dioxide", "Argon"], "label": ["A", "B", "C", "D"]}, "answerKey": "C"}
+{"id": "arc_3", "question": "Invalid answerKey row.", "choices": {"text": ["One", "Two"], "label": ["A", "B"]}, "answerKey": "Z"}

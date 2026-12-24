@@ -1,0 +1,5 @@
+{"text": "An utter disaster from start to finish.", "label": 0, "label_text": "very negative"}
+{"text": "Mostly dull and forgettable.", "label": 1, "label_text": "negative"}
+{"text": "It is okay, nothing special.", "label": 2, "label_text": "neutral"}
+{"text": "A sharp, engaging drama.", "label": 3, "label_text": "positive"}
+{"text": "An absolute masterpiece!", "label": 4, "label_text": "very positive"}

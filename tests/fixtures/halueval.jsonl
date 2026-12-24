@@ -1,0 +1,4 @@
+{"knowledge": "Arthur's Magazine was published 1844-1846.", "question": "When was Arthur's Magazine published?", "answer": "It was published in 1995.", "hallucination": "yes"}
+{"knowledge": "RDJ starred in Iron Man.", "dialogue_history": "[Human]: Did RDJ star in Iron Man?", "response": "Yes, Robert Downey Jr. starred in Iron Man.", "hallucination": "no"}
+{"document": "The meeting ended at 3 PM with unanimous approval.", "summary": "Everyone rejected the proposal at noon.", "hallucination": "yes"}
+{"knowledge": "Missing label.", "question": "What?", "answer": "Unknown.", "hallucination": null}
