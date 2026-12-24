@@ -1,0 +1,16 @@
+.worktrees/
+.superpowers/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+runs/
+checkpoints/
+*.onnx
+*.safetensors
+.env
+.DS_Store
