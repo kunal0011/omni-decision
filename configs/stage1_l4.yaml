@@ -1,0 +1,24 @@
+stage: 1
+output_dir: outputs/stage1
+datasets_config: configs/datasets.yaml
+backbone_name_or_path: answerdotai/ModernBERT-large
+init_from_checkpoint: null
+max_steps: 8000
+effective_batch_size: 64
+max_tokens_per_microbatch: 8192
+max_state_length: 1024
+max_option_length: 96
+max_train_options: 12
+lr_backbone: 2.0e-5
+lr_head: 2.0e-4
+weight_decay: 0.01
+betas: [0.9, 0.98]
+warmup_ratio: 0.05
+min_lr_ratio: 0.1
+grad_clip: 1.0
+head_dropout: 0.1
+precision: bf16
+gradient_checkpointing: true
+save_every: 500
+eval_every: 500
+seed: 42
