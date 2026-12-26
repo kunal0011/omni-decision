@@ -486,10 +486,11 @@ def deterministic_bucket(dataset_id: str, row_id: str | int) -> int:
 
 def assign_hash_split(dataset_id: str, row_id: str | int, scheme: str) -> str:
     """Assign a row to a disjoint deterministic split partition."""
+    norm_scheme = str(scheme).strip()
     bucket = deterministic_bucket(dataset_id, row_id)
-    if scheme == "50_50_cal_test":
+    if norm_scheme == "50_50_cal_test":
         return "cal" if bucket < 50 else "test"
-    if scheme == "90_5_5":
+    if norm_scheme == "90_5_5":
         if bucket < 90:
             return "train"
         return "cal" if bucket < 95 else "test"

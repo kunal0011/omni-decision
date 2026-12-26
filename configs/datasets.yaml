@@ -12,7 +12,7 @@ datasets:
       test: test
     hash_split:
       splits: [cal, test]
-      scheme: 50_50_cal_test
+      scheme: "50_50_cal_test"
       id_column: id
     required_columns: [id, workflow, state, questions, gold, label_agreement, n_questions]
     license: Apache-2.0
@@ -33,7 +33,7 @@ datasets:
       test: validation
     hash_split:
       splits: [cal, test]
-      scheme: 50_50_cal_test
+      scheme: "50_50_cal_test"
     required_columns: [question, answer, passage]
     license: CC-BY-SA-3.0
     primitives: [boolean]
@@ -84,7 +84,7 @@ datasets:
       test: data
     hash_split:
       splits: [train, cal, test]
-      scheme: 90_5_5
+      scheme: "90_5_5"
     required_columns: [hallucination]
     config_columns:
       qa_samples: [knowledge, question, answer, hallucination]
@@ -123,7 +123,7 @@ datasets:
       test: test
     hash_split:
       splits: [cal, test]
-      scheme: 50_50_cal_test
+      scheme: "50_50_cal_test"
     required_columns: [text, label, label_text]
     license: MIT
     primitives: [choice]
@@ -159,7 +159,7 @@ datasets:
       test: test
     hash_split:
       splits: [cal, test]
-      scheme: 50_50_cal_test
+      scheme: "50_50_cal_test"
     required_columns: [text, label]
     license: unknown
     primitives: [choice]
@@ -178,7 +178,7 @@ datasets:
       test: validation
     hash_split:
       splits: [cal, test]
-      scheme: 50_50_cal_test
+      scheme: "50_50_cal_test"
     required_columns: [prompt, response, helpfulness, correctness, coherence, complexity, verbosity]
     license: CC-BY-4.0
     primitives: [score]

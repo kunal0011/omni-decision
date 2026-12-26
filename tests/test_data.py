@@ -266,3 +266,13 @@ def test_check_data_offline_cli_passes() -> None:
         ]
     )
     assert exit_code == 0
+
+
+def test_registry_hash_split_schemes_parse_as_strings() -> None:
+    registry = load_dataset_registry(CONFIG_PATH)
+    for ds_id, cfg in registry["datasets"].items():
+        hs = cfg.get("hash_split")
+        if hs:
+            scheme = hs["scheme"]
+            assert isinstance(scheme, str), f"{ds_id} hash_split.scheme parsed as {type(scheme)}"
+            assert assign_hash_split(ds_id, 0, scheme) in {"train", "cal", "test"}
